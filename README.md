@@ -102,4 +102,4 @@ Three small pieces, all dependency-free Python + standard Linux plumbing:
 
 ## License
 
-MIT
+Fable made this entire repo because I asked it too, seems a bit cheeky to add a license section when the only human input was a bit of QA.
