@@ -1,0 +1,1 @@
+SUBSYSTEM=="usbmisc", KERNEL=="lp*", ATTRS{idVendor}=="04f9", ATTRS{idProduct}=="2028", SYMLINK+="ql570", GROUP="lp", MODE="0660"

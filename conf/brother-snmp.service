@@ -1,0 +1,11 @@
+[Unit]
+Description=Brother QL-580N SNMP masquerade responder
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/sbin/brother-snmp.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

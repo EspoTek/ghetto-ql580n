@@ -1,0 +1,17 @@
+<?xml version="1.0" standalone='no'?>
+<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+<service-group>
+  <name>Brother QL-580N</name>
+  <service>
+    <type>_pdl-datastream._tcp</type>
+    <port>9100</port>
+    <txt-record>txtvers=1</txt-record>
+    <txt-record>qtotal=1</txt-record>
+    <txt-record>pdl=application/octet-stream</txt-record>
+    <txt-record>ty=Brother QL-580N</txt-record>
+    <txt-record>product=(Brother QL-580N)</txt-record>
+    <txt-record>usb_MFG=Brother</txt-record>
+    <txt-record>usb_MDL=QL-580N</txt-record>
+    <txt-record>priority=25</txt-record>
+  </service>
+</service-group>

@@ -1,0 +1,11 @@
+[Unit]
+Description=QL-570 transcoding print bridge (QL-580N compatible)
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/sbin/ql-proxy.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
