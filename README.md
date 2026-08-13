@@ -35,8 +35,10 @@ Ubuntu / Raspberry Pi OS are handled automatically; on other distros install
 - **macOS — P-touch Editor**: the printer appears in Editor's printer list as
   a Brother QL-580N (no driver install needed on macOS 11+). Tested with
   P-touch Editor 5.3.23 on macOS 15 (Apple Silicon).
-- **Windows**: install Brother's QL-580N driver and add a Standard TCP/IP
-  port pointing at the Linux box, port 9100 (or let the driver discover it).
+- **Windows**: install Brother's QL-580N driver from here: https://support.brother.com/g/b/downloadtop.aspx?c=au&lang=en&prod=lpql580eas
+    Select "Brother Peer to Peer Network Printer"
+    Specify by IP address (enter the local IP of the Linux server)
+    Tested with Win11, the Win10 driver from Brother works fine.
 - **Anything else**: send raw QL raster data to port 9100 — with or without
   compression. Tools like [brother_ql](https://github.com/pklaus/brother_ql)
   work out of the box.
