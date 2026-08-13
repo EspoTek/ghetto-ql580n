@@ -1,3 +1,7 @@
+## AI disclosure
+
+This repo was written by Claude Fable 5, after a bit of a back and forth debug session.  The test setup did not use this script; Claude did the steps by hand iteratively, based on feedback supplied.  If the script doesn't work for you as-is, please feel free to repair yourself (either ask your own agent or do by hand) and submit a pull request with the fix.
+
 # ghetto-ql580n
 
 Turn a USB-only **Brother QL-570** label printer into a network **QL-580N** that
@@ -102,4 +106,4 @@ Three small pieces, all dependency-free Python + standard Linux plumbing:
 
 ## License
 
-Fable made this entire repo because I asked it too, seems a bit cheeky to add a license section when the only human input was a bit of QA.
+MIT
