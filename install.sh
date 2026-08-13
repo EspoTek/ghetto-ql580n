@@ -67,13 +67,15 @@ install -m 644 "$SRC/conf/brother-ql580n-avahi.service" \
     /etc/avahi/services/brother-ql580n.service
 systemctl reload-or-restart avahi-daemon
 
-echo "==> [6/6] Firewall (if ufw/firewalld active): 9100/tcp, 161/udp, 5353/udp..."
+echo "==> [6/6] Firewall (if ufw/firewalld active): 9100/tcp, 515/tcp, 161/udp, 5353/udp..."
 if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "^Status: active"; then
     ufw allow 9100/tcp >/dev/null
+    ufw allow 515/tcp >/dev/null
     ufw allow 161/udp >/dev/null
     ufw allow 5353/udp >/dev/null
 elif command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; then
-    firewall-cmd -q --permanent --add-port=9100/tcp --add-port=161/udp --add-port=5353/udp
+    firewall-cmd -q --permanent --add-port=9100/tcp --add-port=515/tcp \
+        --add-port=161/udp --add-port=5353/udp
     firewall-cmd -q --reload
 fi
 

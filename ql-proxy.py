@@ -9,11 +9,17 @@ the incoming command stream, rewrites the compression-select command
 (`M 0x02` -> `M 0x00`) and decompresses every raster line on the fly, so the
 570 receives the plain stream it understands.
 
+Two front doors, one pipeline:
+  - raw TCP on port 9100 (what a real QL-580N exposes)
+  - LPD/LPR on port 515 (RFC 1179 receive-job; Windows' Brother wizard
+    configures LPR ports by default, so this must exist too)
+
 Connections from localhost are relayed verbatim (no parsing) so a local CUPS
 queue pointed at socket://127.0.0.1:9100 keeps working with any driver.
 
-The printer's status backchannel is always relayed to the client, and any
-error-status block is logged with its error-info bytes for diagnosability.
+The printer's status backchannel is relayed to raw clients (LPD has no
+backchannel), and any error-status block is logged with its error-info bytes
+for diagnosability.
 """
 import os
 import select
@@ -23,6 +29,7 @@ import time
 
 DEVICE = os.environ.get("QL_DEVICE", "/dev/ql570")
 PORT = int(os.environ.get("QL_PORT", "9100"))
+LPD_PORT = int(os.environ.get("QL_LPD_PORT", "515"))
 
 LOCAL_PEERS = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
 
@@ -49,6 +56,17 @@ def packbits_decode(data):
             i += 1
         # n == 0x80: no-op
     return bytes(out)
+
+
+class BytesSock:
+    """Socket-shaped reader over an in-memory buffer (LPD data files)."""
+
+    def __init__(self, data):
+        self.data = data
+
+    def recv(self, n):
+        out, self.data = self.data[:n], self.data[n:]
+        return out
 
 
 class ClientStream:
@@ -96,6 +114,8 @@ def relay_device_to_client(dev_fd, sock, stop):
             if blk[0] == 0x80 and (blk[8] or blk[9]):
                 log(f"printer ERROR status: info1={blk[8]:#04x} info2={blk[9]:#04x} "
                     f"(full: {blk.hex()})")
+        if sock is None:
+            continue                  # LPD job: no backchannel, log-only
         try:
             sock.sendall(data)
         except OSError:
@@ -208,27 +228,134 @@ def handle(sock, addr):
         log(f"{peer}: closed")
 
 
-def make_server():
+def print_to_device(data, peer):
+    """Send a fully-buffered job (from LPD) through the transcode pipeline."""
+    try:
+        dev_fd = os.open(DEVICE, os.O_RDWR)
+    except OSError as e:
+        log(f"{peer}: cannot open {DEVICE}: {e} — job dropped "
+            "(is the printer plugged in and powered on?)")
+        return
+    stop = threading.Event()
+    t = threading.Thread(target=relay_device_to_client,
+                         args=(dev_fd, None, stop), daemon=True)
+    t.start()
+    try:
+        transcode(ClientStream(BytesSock(data)), dev_fd, peer)
+        time.sleep(0.5)               # let trailing status drain/log
+    finally:
+        stop.set()
+        t.join(timeout=2)
+        os.close(dev_fd)
+
+
+def handle_lpd(sock, addr):
+    """Minimal RFC 1179 receive-job: accept any queue, print the data file."""
+    peer = f"{addr[0]}(lpd)"
+    stream = ClientStream(sock)
+
+    def ack():
+        sock.sendall(b"\x00")
+
+    def read_line():
+        line = b""
+        while not line.endswith(b"\n"):
+            c = stream.read_exact(1)
+            if not c:
+                break
+            line += c
+        return line
+
+    try:
+        cmd = stream.read_exact(1)
+        if cmd in (b"\x03", b"\x04"):         # queue-state query
+            read_line()
+            sock.sendall(b"no entries\n")
+            return
+        if cmd != b"\x02":                    # not receive-job
+            if cmd:
+                log(f"{peer}: unsupported LPD command {cmd.hex()}")
+            return
+        queue = read_line().strip()
+        log(f"{peer}: receive-job for queue {queue.decode(errors='replace')!r}")
+        ack()
+
+        data = None
+        while True:
+            sub = stream.read_exact(1)
+            if not sub:
+                break
+            if sub == b"\x01":                # abort job
+                read_line()
+                ack()
+                data = None
+                continue
+            header = read_line()
+            try:
+                count_raw, name = header.split(b" ", 1)
+                count = int(count_raw)
+            except ValueError:
+                log(f"{peer}: malformed LPD subcommand {sub.hex()} {header!r}")
+                break
+            ack()
+            if count == 0:                    # "until EOF" convention
+                chunks = []
+                while True:
+                    c = stream.read_exact(65536)
+                    if not c:
+                        break
+                    chunks.append(c)
+                payload = b"".join(chunks)
+            else:
+                payload = stream.read_exact(count)
+                stream.read_exact(1)          # client's 0x00 terminator
+            ack()
+            if sub == b"\x03":
+                data = payload
+                log(f"{peer}: data file {name.strip().decode(errors='replace')} "
+                    f"({len(payload)} bytes)")
+            elif sub == b"\x02":
+                pass                          # control file: nothing we need
+            else:
+                log(f"{peer}: unknown LPD subcommand {sub.hex()} — ignoring")
+    except OSError as e:
+        log(f"{peer}: connection error: {e}")
+        return
+    finally:
+        sock.close()
+    if data:
+        print_to_device(data, peer)
+    log(f"{peer}: closed")
+
+
+def make_server(port):
     """Dual-stack listener (v4+v6) with IPv4-only fallback."""
     try:
         srv = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         srv.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
-        srv.bind(("::", PORT))
+        srv.bind(("::", port))
     except OSError:
         srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        srv.bind(("0.0.0.0", PORT))
+        srv.bind(("0.0.0.0", port))
     srv.listen(5)
     return srv
 
 
 def main():
-    srv = make_server()
-    log(f"ql-proxy: listening on :{PORT}, device {DEVICE}")
+    raw_srv = make_server(PORT)
+    lpd_srv = make_server(LPD_PORT)
+    log(f"ql-proxy: listening on :{PORT} (raw) and :{LPD_PORT} (LPD), "
+        f"device {DEVICE}")
     while True:
-        sock, addr = srv.accept()
-        handle(sock, addr)            # one client at a time, by design
+        ready, _, _ = select.select([raw_srv, lpd_srv], [], [])
+        for srv in ready:
+            sock, addr = srv.accept()
+            if srv is lpd_srv:
+                handle_lpd(sock, addr)    # one client at a time, by design
+            else:
+                handle(sock, addr)
 
 
 if __name__ == "__main__":

@@ -39,6 +39,10 @@ Ubuntu / Raspberry Pi OS are handled automatically; on other distros install
     Select "Brother Peer to Peer Network Printer"
     Specify by IP address (enter the local IP of the Linux server)
     Tested with Win11, the Win10 driver from Brother works fine.
+    Both port modes work: **Raw** (port 9100) and **LPR** (port 515, any
+    queue name — Brother's wizard defaults to LPR). If the queue shows
+    offline with jobs stuck, untick **"SNMP Status Enabled"** in the port
+    settings.
 - **Anything else**: send raw QL raster data to port 9100 — with or without
   compression. Tools like [brother_ql](https://github.com/pklaus/brother_ql)
   work out of the box.
@@ -52,8 +56,10 @@ Ubuntu / Raspberry Pi OS are handled automatically; on other distros install
 
 Three small pieces, all dependency-free Python + standard Linux plumbing:
 
-1. **`ql-proxy.py`** — a TCP server on port 9100 bridging to `/dev/ql570`
-   (a udev-created stable symlink for USB vendor/product `04f9:2028`).
+1. **`ql-proxy.py`** — a TCP server on port 9100 (raw, like the real
+   hardware) and port 515 (LPD / RFC 1179 receive-job, what Windows LPR
+   ports speak) bridging to `/dev/ql570` (a udev-created stable symlink for
+   USB vendor/product `04f9:2028`).
    The QL-570 and QL-580N speak the same raster protocol with exactly one
    difference that matters: **the 580N accepts TIFF/PackBits-compressed
    raster lines; the 570 does not** — and Brother drivers targeting a 580N
@@ -92,8 +98,11 @@ Three small pieces, all dependency-free Python + standard Linux plumbing:
   an issue with that log line.
 - **Printer not found by apps**: check the advertisement is visible
   (`avahi-browse -art | grep QL-580N` from another Linux box, or Discovery.app
-  on macOS), and that UDP 161, UDP 5353 and TCP 9100 are open on the Linux
-  box's firewall.
+  on macOS), and that UDP 161, UDP 5353, TCP 9100 and TCP 515 are open on
+  the Linux box's firewall.
+- **Windows shows the printer offline / jobs never leave the queue**: untick
+  "SNMP Status Enabled" in the port configuration — the Windows port monitor
+  polls standard Printer-MIB OIDs this responder doesn't serve.
 
 ## Caveats
 
