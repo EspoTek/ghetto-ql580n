@@ -106,8 +106,9 @@ Three small pieces, all dependency-free Python + standard Linux plumbing:
 
 ## Caveats
 
-- One print job at a time (like the real hardware). Concurrent connections
-  queue briefly.
+- One print job at a time (like the real hardware). Concurrent network jobs
+  queue; a localhost (CUPS) job sent while another job is printing is
+  refused, so retry it once the printer is free.
 - No authentication, same as a real QL-580N — intended for trusted LANs.
 - 62 mm media is where the transcoding path has real-world mileage; other
   widths use identical framing and should work, but reports are welcome.

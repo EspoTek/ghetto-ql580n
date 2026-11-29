@@ -16,6 +16,9 @@ Two front doors, one pipeline:
 
 Connections from localhost are relayed verbatim (no parsing) so a local CUPS
 queue pointed at socket://127.0.0.1:9100 keeps working with any driver.
+Remote jobs queue for the printer; a localhost connection that arrives while
+a job is printing is closed straight away (that is brother-snmp's status
+probe, which Brother apps poll between labels).
 
 The printer's status backchannel is relayed to raw clients (LPD has no
 backchannel), and any error-status block is logged with its error-info bytes
@@ -32,6 +35,11 @@ PORT = int(os.environ.get("QL_PORT", "9100"))
 LPD_PORT = int(os.environ.get("QL_LPD_PORT", "515"))
 
 LOCAL_PEERS = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
+
+# The printer takes one job at a time. Every connection gets its own thread so
+# the listeners never stall behind a job in progress; this lock serialises
+# access to the device.
+JOB_LOCK = threading.Lock()
 
 # ESC i <cmd> parameter lengths (Brother QL raster command reference)
 ESC_I_PARAM_LEN = {b"S": 0, b"a": 1, b"!": 1, b"A": 1, b"K": 1, b"M": 1,
@@ -199,6 +207,22 @@ def passthrough(stream, dev_fd, peer):
 
 def handle(sock, addr):
     peer = addr[0]
+    if peer in LOCAL_PEERS:
+        # brother-snmp's status probe arrives here and Brother apps poll it
+        # throughout a job. Turn it away at once while printing, so it
+        # answers from its cache instead of waiting out the whole job.
+        if not JOB_LOCK.acquire(blocking=False):
+            sock.close()
+            return
+    else:
+        JOB_LOCK.acquire()            # remote jobs queue, like the hardware
+    try:
+        handle_locked(sock, peer)
+    finally:
+        JOB_LOCK.release()
+
+
+def handle_locked(sock, peer):
     try:
         dev_fd = os.open(DEVICE, os.O_RDWR)
     except OSError as e:
@@ -230,6 +254,11 @@ def handle(sock, addr):
 
 def print_to_device(data, peer):
     """Send a fully-buffered job (from LPD) through the transcode pipeline."""
+    with JOB_LOCK:
+        print_to_device_locked(data, peer)
+
+
+def print_to_device_locked(data, peer):
     try:
         dev_fd = os.open(DEVICE, os.O_RDWR)
     except OSError as e:
@@ -352,10 +381,9 @@ def main():
         ready, _, _ = select.select([raw_srv, lpd_srv], [], [])
         for srv in ready:
             sock, addr = srv.accept()
-            if srv is lpd_srv:
-                handle_lpd(sock, addr)    # one client at a time, by design
-            else:
-                handle(sock, addr)
+            target = handle_lpd if srv is lpd_srv else handle
+            threading.Thread(target=target, args=(sock, addr),
+                             daemon=True).start()
 
 
 if __name__ == "__main__":
