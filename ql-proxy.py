@@ -103,6 +103,13 @@ class ClientStream:
         out, self.buf = self.buf[:n], self.buf[n:]
         return out
 
+    def read_available(self):
+        """Whatever has arrived (waiting for at least one byte); b"" at EOF."""
+        if not self.buf:
+            self._fill()
+        out, self.buf = self.buf, b""
+        return out
+
 
 def relay_device_to_client(dev_fd, sock, stop):
     """Pump printer status bytes back to the client; log error blocks."""
@@ -194,10 +201,14 @@ def transcode(stream, dev_fd, peer):
 
 
 def passthrough(stream, dev_fd, peer):
-    """Localhost (e.g. CUPS) path: verbatim relay."""
+    """Localhost (e.g. CUPS) path: verbatim relay.
+
+    Bytes go to the printer as they arrive, because brother-snmp's status
+    probe sends a short request and keeps the connection open for the reply.
+    """
     total = 0
     while True:
-        chunk = stream.read_exact(65536)
+        chunk = stream.read_available()
         if not chunk:
             break
         os.write(dev_fd, chunk)
